@@ -3,6 +3,9 @@
 ## Public URL
 https://lab14-production-ff72153b.up.railway.app
 
+## Demo & Log Monitor Web UI (Vercel)
+https://day14-agent-demo.vercel.app (mã nguồn tại `demo-web/`, gồm 2 màn hình: **Live Demo** và **Monitor & Logs** đọc trực tiếp từ backend Railway qua Vercel Serverless Proxy — không lộ `AGENT_API_KEY` ra trình duyệt)
+
 ## Platform
 Railway (Project: `lab14`, kèm dịch vụ managed `Redis`)
 

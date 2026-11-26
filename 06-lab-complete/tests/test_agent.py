@@ -22,6 +22,7 @@ class FakeRedis:
         self.healthy = healthy
         self.zsets: dict[str, dict[str, float]] = {}
         self.kv: dict[str, str] = {}
+        self.lists: dict[str, list[str]] = {}
         self.ttls: dict[str, int] = {}
 
     def ping(self) -> bool:
@@ -56,6 +57,32 @@ class FakeRedis:
         self.kv[key] = str(cur)
         return cur
 
+    def lpush(self, key: str, *values: str) -> int:
+        lst = self.lists.setdefault(key, [])
+        for v in values:
+            lst.insert(0, v)
+        return len(lst)
+
+    def ltrim(self, key: str, start: int, end: int) -> bool:
+        lst = self.lists.get(key, [])
+        self.lists[key] = lst[start : end + 1]
+        return True
+
+    def lrange(self, key: str, start: int, end: int) -> list[str]:
+        lst = self.lists.get(key, [])
+        if end < 0:
+            end = len(lst) + end
+        return lst[start : end + 1]
+
+    def delete(self, *keys: str) -> int:
+        removed = 0
+        for k in keys:
+            for store in (self.kv, self.zsets, self.lists):
+                if k in store:
+                    del store[k]
+                    removed += 1
+        return removed
+
     def pipeline(self):
         return _FakePipeline(self)
 
@@ -78,6 +105,14 @@ class _FakePipeline:
 
     def zadd(self, *args):
         self.ops.append(("zadd", args))
+        return self
+
+    def lpush(self, *args):
+        self.ops.append(("lpush", args))
+        return self
+
+    def ltrim(self, *args):
+        self.ops.append(("ltrim", args))
         return self
 
     def expire(self, *args):
@@ -221,3 +256,59 @@ def test_structured_json_logging(env_setup):
     assert isinstance(parsed, dict)
     assert parsed["lvl"] == "INFO"
     assert "ts" in parsed
+
+
+def test_admin_logs_stats_and_reset(env_setup, monkeypatch):
+    import app.config as cfg
+    import app.redis_client as rc
+    from app.main import app
+
+    monkeypatch.setattr(cfg, "settings", cfg.Settings())
+    fake = FakeRedis(healthy=True)
+    monkeypatch.setattr(rc, "r", fake)
+    client = TestClient(app)
+
+    # Admin endpoints require X-API-Key
+    assert client.get("/admin/logs").status_code == 401
+    assert client.get("/admin/stats").status_code == 401
+
+    headers = {"X-API-Key": "test-secret-key"}
+    # Trigger a 401 and a 200
+    assert client.post("/ask", json={"question": "no auth"}).status_code == 401
+    assert client.post("/ask", headers=headers, json={"question": "What is docker?", "user_id": "demo"}).status_code == 200
+
+    # Fetch logs & filter
+    r_logs = client.get("/admin/logs", headers=headers)
+    assert r_logs.status_code == 200
+    data = r_logs.json()
+    assert data["total"] >= 2
+    assert any(l.get("event") == "agent_ask" for l in data["logs"])
+
+    r_401 = client.get("/admin/logs?status=401", headers=headers)
+    assert r_401.status_code == 200
+    assert all(l.get("status") == 401 for l in r_401.json()["logs"])
+
+    # Fetch stats
+    r_stats = client.get("/admin/stats", headers=headers)
+    assert r_stats.status_code == 200
+    stats = r_stats.json()
+    assert stats["ready"] is True
+    assert stats["rate_limit"]["used_in_window"] == 1
+    assert stats["rate_limit"]["limit_per_minute"] == 3
+    assert stats["budget"]["spent_usd"] > 0
+    assert stats["summary"]["total_requests"] >= 2
+
+    # Exhaust rate limit, then reset via /admin/reset-limits
+    assert client.post("/ask", headers=headers, json={"question": "q2"}).status_code == 200
+    assert client.post("/ask", headers=headers, json={"question": "q3"}).status_code == 200
+    assert client.post("/ask", headers=headers, json={"question": "q4"}).status_code == 429
+
+    r_reset = client.post("/admin/reset-limits", headers=headers, json={"reset_rate_limit": True, "reset_budget": False})
+    assert r_reset.status_code == 200
+    assert client.post("/ask", headers=headers, json={"question": "q5 after reset"}).status_code == 200
+
+    # Clear logs
+    r_clear = client.delete("/admin/logs", headers=headers)
+    assert r_clear.status_code == 200
+    assert client.get("/admin/logs", headers=headers).json()["total"] == 0
+

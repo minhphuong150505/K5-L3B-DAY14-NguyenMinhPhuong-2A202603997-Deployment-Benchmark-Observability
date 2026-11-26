@@ -295,3 +295,7 @@ Chạy chế độ đầy đủ (có Docker) trong `06-lab-complete/`:
    - *Hỏi AI:* Hỗ trợ chạy kịch bản thực nghiệm, thêm metric `agent_question_length_chars`, bổ sung 2 mục `KNOWLEDGE_BASE` cho `security-02` và `scaling-03`, viết workflow `.github/workflows/eval.yml`, và tự động hóa thu thập số liệu JSON/CSV + ảnh chụp Grafana/Jaeger/Prometheus.
    - *Nhận được:* Lệnh chạy thực nghiệm và cấu trúc báo cáo.
    - *Tự kiểm tra:* Toàn bộ số đo (image size, curl 401/200/429, stateless 3 instances, load test JSON, eval 23/23 PASS, Locust CSV, PromQL, trace Jaeger & alert Prometheus) đều được chạy trực tiếp trên máy thật và đối chiếu khớp với file JSON/CSV trong repo.
+4. **Xây dựng Web Demo & Monitor trên Vercel (`demo-web/`) và endpoint `/admin/*`:**
+   - *Hỏi AI:* Tạo trang web demo 2 màn hình (Live Demo + Monitor quản lý JSON logs) deploy lên Vercel kết nối với backend Railway.
+   - *Nhận được:* Backend bổ sung Redis log store + `/admin/logs`, `/admin/stats`, `/admin/reset-limits` kèm unit test, và frontend Vite/React + Vercel Serverless Proxy trong `demo-web/`.
+   - *Tự kiểm tra:* Chạy lại `pytest` (8/8 pass), `check_production_ready.py` đầy đủ với Docker xác nhận vẫn đạt `PASS 12/12 · 43/43 checks`, chạy `npm test` (4/4 pass) + `npm run build` và kiểm thử trực tiếp trên `https://day14-agent-demo.vercel.app`.
